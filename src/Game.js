@@ -68,6 +68,15 @@
     const lbOnlineStatusEl = document.getElementById('lb-online-status');
     const startSettingsBtn = document.getElementById('start-settings-btn');
     const elevOnlinePill = document.getElementById('elev-online-pill');
+    const damageIndicatorEl = document.getElementById('damage-indicator');
+    const bossAlarmOverlayEl = document.getElementById('boss-alarm-overlay');
+    const grenadeCountEl = document.getElementById('grenade-count');
+    const challengeBannerEl = document.getElementById('challenge-banner');
+    const deathEpitaphEl = document.getElementById('death-epitaph');
+    const playerTitleBadgeEl = document.getElementById('player-title-badge');
+    const finalHsRateEl = document.getElementById('final-hs-rate');
+    const copyReportBtn = document.getElementById('copy-report-btn');
+    const copyChallengeBtn = document.getElementById('copy-challenge-btn');
     let menuPreviewFrameId = null;
     let _isOpeningElevator = false;
     const weaponSlots = document.querySelectorAll('.weapon-slot');
@@ -135,6 +144,27 @@
     let activeMutator = null;
     let rightMouseDown = false;
     let dashTimer = 0, dashCooldown = 0, dashInvulnTimer = 0, dashVX = 0, dashVY = 0;
+    let grenadeCount = 2, grenadeCooldown = 0, activeGrenades = [];
+    let _dmgIndTimeout = null, _bossAlarmTimeout = null;
+    let runSeedCode = '', urlChallengeSeed = '', urlChallenger = '', urlChallengeFloor = 0;
+    let lastDamageCause = 'Aylak', runShotsFired = 0, runHits = 0, runHeadshots = 0, runMaxCombo = 0, runChestsOpened = 0;
+    let _lastShareReport = '', _lastChallengeLink = '', _lastInteractMode = '';
+
+    // URL'den ?seed=... meydan okuma parametresini oku
+    try {
+        const params = new URLSearchParams(window.location.search || '');
+        const sParam = (params.get('seed') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+        if (sParam) {
+            urlChallengeSeed = sParam;
+            urlChallenger = leaderboard.sanitizePlayerName(params.get('by') || '');
+            urlChallengeFloor = Math.max(0, parseInt(params.get('f') || '0', 10) || 0);
+            if (challengeBannerEl) {
+                const who = urlChallenger ? `${urlChallenger}${urlChallengeFloor > 0 ? ' (' + urlChallengeFloor + '. Kat)' : ''} meydan okudu!` : 'Arkadaşının kulesi yüklendi!';
+                challengeBannerEl.textContent = `⚔️ MEYDAN OKUMA KULESİ [#${urlChallengeSeed}] — ${who}`;
+                challengeBannerEl.classList.remove('hidden');
+            }
+        }
+    } catch (e) { }
 
     const FLOOR_MUTATORS = [
         { id: 'blackout', icon: '🌑', name: 'ELEKTRİK KESİNTİSİ', desc: 'Zifiri karanlık (+%50 DNA)', dnaMult: 1.5 },
@@ -440,6 +470,7 @@
         }
         if (e.code === 'Space') doPush();
         if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') doDash();
+        if (e.code === 'KeyG') throwGrenade();
         if (e.code === 'KeyC') toggleCraft();
         if (e.code === 'KeyQ') useCraftedItem();
     });
@@ -842,6 +873,109 @@
         lootMgr.useItem(0);
     }
 
+    // ===== EL BOMBASI (G TUŞU) =====
+    function updateGrenadeHUD() {
+        if (grenadeCountEl) grenadeCountEl.textContent = grenadeCount;
+    }
+
+    function throwGrenade() {
+        if (!gameActive || gamePaused || grenadeCooldown > 0 || grenadeCount <= 0) {
+            if (grenadeCount <= 0 && gameActive && !gamePaused) audioMgr.playEmptyClick();
+            return;
+        }
+        grenadeCount--;
+        grenadeCooldown = 28;
+        updateGrenadeHUD();
+        audioMgr.playPush();
+
+        const fwdX = Math.sin(player.angle);
+        const fwdY = -Math.cos(player.angle);
+        const throwSpd = 8.2;
+        activeGrenades.push({
+            x: player.x + fwdX * 14,
+            y: player.y + fwdY * 14,
+            vx: fwdX * throwSpd,
+            vy: fwdY * throwSpd,
+            zHeight: 26,
+            vz: 1.8 + Math.sin(player.pitch || 0) * 3.2,
+            timer: 68
+        });
+    }
+
+    function detonateGrenade(gr) {
+        audioMgr.playExplosion();
+        renderer.screenShake = 16;
+        const rad = 165, maxDmg = 140;
+        for (const z of zombieAI.zombies) {
+            const d = distBetween(gr.x, gr.y, z.x, z.y);
+            if (d < rad) {
+                const falloff = 1 - (d / rad) * 0.65;
+                zombieAI.damageZombie(z, Math.round(maxDmg * falloff));
+                const ux = d > 0.01 ? (z.x - gr.x) / d : 1;
+                const uy = d > 0.01 ? (z.y - gr.y) / d : 0;
+                moveZombieKnockback(z, ux * 42, uy * 42);
+            }
+        }
+        const pd = distBetween(gr.x, gr.y, player.x, player.y);
+        if (pd < rad * 0.75) {
+            player.takeDamage(28 * (1 - pd / (rad * 0.75)), gr.x, gr.y, 'Kendi El Bombası');
+        }
+        for (const b of barrels) {
+            if (!b.exploded && distBetween(gr.x, gr.y, b.x, b.y) < rad) explodeBarrel(b);
+        }
+        for (const g of gasPipes) {
+            if (!g.exploded && distBetween(gr.x, gr.y, g.x, g.y) < rad) explodeGasPipe(g);
+        }
+        for (let i = 0; i < 24; i++) {
+            particlePool.acquire(
+                gr.x, gr.y,
+                (Math.random() - 0.5) * 7.5,
+                (Math.random() - 0.5) * 7.5,
+                34, i % 2 === 0 ? '#ff6600' : '#ffdd44', Math.random() * 4 + 2
+            );
+        }
+        decalPool.acquire(gr.x, gr.y, 22);
+    }
+
+    function updateGrenades() {
+        if (grenadeCooldown > 0) grenadeCooldown--;
+        for (let i = activeGrenades.length - 1; i >= 0; i--) {
+            const gr = activeGrenades[i];
+            gr.timer--;
+            const nx = gr.x + gr.vx;
+            const ny = gr.y + gr.vy;
+            if (canPassTile(Math.floor(gr.y / TILE), Math.floor(nx / TILE))) {
+                gr.x = nx;
+            } else {
+                gr.vx *= -0.55;
+                audioMgr.playGrenadeBounce();
+            }
+            if (canPassTile(Math.floor(ny / TILE), Math.floor(gr.x / TILE))) {
+                gr.y = ny;
+            } else {
+                gr.vy *= -0.55;
+                audioMgr.playGrenadeBounce();
+            }
+            gr.vx *= 0.94;
+            gr.vy *= 0.94;
+            gr.zHeight += gr.vz;
+            gr.vz -= 0.28;
+            if (gr.zHeight <= 4.5) {
+                gr.zHeight = 4.5;
+                if (Math.abs(gr.vz) > 0.9) {
+                    gr.vz = -gr.vz * 0.42;
+                    audioMgr.playGrenadeBounce();
+                } else {
+                    gr.vz = 0;
+                }
+            }
+            if (gr.timer <= 0) {
+                activeGrenades.splice(i, 1);
+                detonateGrenade(gr);
+            }
+        }
+    }
+
     // ===== DASH / KAÇINMA (SHIFT) =====
     function doDash() {
         if (!gameActive || gamePaused || dashCooldown > 0 || stamina < 30) return;
@@ -890,7 +1024,58 @@
 
     // ===== SANDIK =====
     function openChest(chest) {
-        chest.opened = true; audioMgr.playChestOpen();
+        chest.opened = true;
+        runChestsOpened++;
+        if (chest.isCursed) {
+            if (typeof audioMgr.playCursedChest === 'function') audioMgr.playCursedChest();
+            else audioMgr.playChestOpen();
+            renderer.screenShake = 11;
+            // Lanetli sandık: garantili güçlü ödül + pusu!
+            const lockedGunIdx = weaponSys.weapons.findIndex((w, idx) => idx > 0 && !w.unlocked);
+            let rewardLabel = '';
+            if (lockedGunIdx > 0) {
+                const gw = weaponSys.weapons[lockedGunIdx];
+                weaponSys.unlockWeapon(lockedGunIdx, weaponSys.getEffectiveMagSize(gw) * 2);
+                rewardLabel = `${gw.name} + Çift Şarjör`;
+            } else {
+                const targetGun = (!weaponSys.current.isMelee && weaponSys.current.unlocked) ? weaponSys.currentIndex : 1;
+                weaponSys.addAmmo(targetGun, weaponSys.getEffectiveMagSize(weaponSys.weapons[targetGun]) * 2);
+                rewardLabel = `2x Şarjör + 2 Bomba`;
+            }
+            grenadeCount += 2;
+            updateGrenadeHUD();
+            health = Math.min(maxHealth, health + 35);
+            totalDNA += 5; progression.addDNA(5);
+            updateWeaponHUD();
+
+            // Pusu: odaya 3-5 hızlı zombi çağır
+            const ambushCount = Math.min(5, 3 + Math.floor(floorMgr.currentFloor / 25));
+            const diff = floorMgr.getDifficulty();
+            for (let a = 0; a < ambushCount; a++) {
+                let sp = null;
+                if (map && map[0]) {
+                    const mW = map[0].length, mH = map.length;
+                    for (let att = 0; att < 14; att++) {
+                        const ang = (Math.PI * 2 * a) / ambushCount + Math.random() * 0.6;
+                        const dist = 135 + Math.random() * 90;
+                        const tx = Math.floor((chest.x + Math.cos(ang) * dist) / TILE);
+                        const ty = Math.floor((chest.y + Math.sin(ang) * dist) / TILE);
+                        if (tx >= 1 && tx < mW - 1 && ty >= 1 && ty < mH - 1 && map[ty][tx] === 0) {
+                            sp = { x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 };
+                            break;
+                        }
+                    }
+                }
+                if (!sp) sp = spawnMgr.getRandomSpawn(player.x, player.y, 130);
+                if (sp) {
+                    const az = zombieAI.spawnZombie(floorMgr.currentFloor >= 12 ? 'runner' : 'walker', sp.x, sp.y, diff);
+                    if (az) { az.state = 'chase'; az.stateTimer = 999; }
+                }
+            }
+            showMsg(`☠️ LANETLİ SANDIK: ${rewardLabel} (+5 DNA) — PUSU GELDİ!`, 240);
+            return;
+        }
+        audioMgr.playChestOpen();
         const stats = skillSys.getStats(), effects = progression.getActiveEffects();
         // Director loot yardımı
         const helpType = director.shouldHelpLoot();
@@ -916,6 +1101,7 @@
                 const nmAmmoMult = difficultyMode === 'nightmare' ? 0.65 : 1;
                 weaponSys.addAmmo(item.weaponIndex, Math.max(1, Math.round(item.value * stats.ammoMult * nmAmmoMult)));
             }
+            else if (item.type === 'grenade') { grenadeCount += (item.value || 1); updateGrenadeHUD(); }
             else if (item.type === 'weapon') {
                 // Sandıktan silah: yalnızca 1 şarjör mermiyle gelir (+ DNA startAmmo)
                 const wasUnlocked = weaponSys.weapons[item.value] && weaponSys.weapons[item.value].unlocked;
@@ -970,7 +1156,7 @@
             }
         }
         const pd = distBetween(barrel.x, barrel.y, player.x, player.y);
-        if (pd < rad) { player.takeDamage(30 * (1 - pd / rad)); }
+        if (pd < rad) { player.takeDamage(30 * (1 - pd / rad), barrel.x, barrel.y, 'Patlayan Varil'); }
         for (let i = 0; i < 20; i++) particlePool.acquire(barrel.x, barrel.y, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, 40, Math.random() > 0.5 ? '#ff6600' : '#ffaa00', Math.random() * 4 + 2);
         decalPool.acquire(barrel.x, barrel.y, 20);
         // Zincirleme patlama: yakındaki diğer varilleri ve gaz borularını tetikle
@@ -991,7 +1177,7 @@
         zombieAI.toxicClouds.push({ x: pipe.x, y: pipe.y, radius: pipe.radius, life: 240, color: 'rgba(255,100,0,0.4)', isFire: true });
         for (const z of zombieAI.zombies) { const d = distBetween(pipe.x, pipe.y, z.x, z.y); if (d < pipe.radius) zombieAI.damageZombie(z, Math.round(45 * (1 - d / pipe.radius))); }
         const pd = distBetween(pipe.x, pipe.y, player.x, player.y);
-        if (pd < pipe.radius) { player.takeDamage(20 * (1 - pd / pipe.radius)); }
+        if (pd < pipe.radius) { player.takeDamage(20 * (1 - pd / pipe.radius), pipe.x, pipe.y, 'Patlayan Gaz Borusu'); }
     }
 
     // ===== PERK =====
@@ -1062,6 +1248,10 @@
                     weaponSys.addAmmo(target, weaponSys.getEffectiveMagSize(weaponSys.weapons[target]) * 2);
                     updateWeaponHUD();
                 }
+            },
+            {
+                id: 'grenades', name: '💣 +2 El Bombası', cost: 250, desc: 'G tuşuyla fırlatılan parça tesirli bomba',
+                buy: () => { grenadeCount += 2; updateGrenadeHUD(); }
             },
             {
                 id: 'shield', name: '🛡️ Enerji Kalkanı', cost: 450, desc: '20 sn boyunca %50 hasar azaltma',
@@ -1149,6 +1339,9 @@
             clearTimeout(floorTransitionTimeout);
             floorTransitionTimeout = null;
         }
+        // Kat geçişinde nefes aldıran hafif can yenilenmesi (+15 can) ve her 5 katta +1 bomba
+        health = Math.min(maxHealth, health + 15);
+        if (floorMgr.currentFloor % 5 === 0) { grenadeCount++; updateGrenadeHUD(); }
         const nextFloor = floorMgr.currentFloor + 1;
         transitionFloorEl.textContent = nextFloor;
         const nextIsBoss = ZombieAI.isBossFloor(nextFloor);
@@ -1175,9 +1368,13 @@
         else weaponSys.isReloading = false;
         if (reloadIndicator) reloadIndicator.classList.add('hidden');
         _hudCache.reload = false;
-        // Günlük Kule modunda her kat için tarihe bağlı sabit seed kullan
+        // Günlük Kule veya Meydan Okuma (?seed=...) modunda her kat deterministik üretilir
         const useDailySeed = gameMode === 'daily' && typeof setSeededRandom === 'function';
-        if (useDailySeed) setSeededRandom((dailyInfo.seed ^ Math.imul(floorNum, 2654435761)) >>> 0);
+        const baseRunSeed = useDailySeed
+            ? dailyInfo.seed
+            : (typeof hashSeedCode === 'function' && runSeedCode ? hashSeedCode(runSeedCode) : 0);
+        const useDeterministicFloor = typeof setSeededRandom === 'function' && baseRunSeed > 0;
+        if (useDeterministicFloor) setSeededRandom((baseRunSeed ^ Math.imul(floorNum, 2654435761)) >>> 0);
         const result = floorMgr.generateFloor(floorNum);
         map = result.map; exitPos = result.exitPos;
         doors = result.doors; gasPipes = result.gasPipes;
@@ -1191,6 +1388,10 @@
         applyFlashlightRange();
 
         chests = spawnMgr.generateChestSpawns(result.rooms, lootMgr.getChestCount(floorNum));
+        // 3. kattan itibaren %45 şansla 1 sandığı Lanetli Altın Sandık yap (Risk & Ödül)
+        if (floorNum >= 3 && chests.length > 0 && Math.random() < 0.45) {
+            chests[chests.length - 1].isCursed = true;
+        }
         // Çatlak duvarların arkasına gizli sandık ekle
         for (const cw of crackedWalls) {
             chests.push({ x: cw.hiddenChest.x, y: cw.hiddenChest.y, opened: false, isHidden: true });
@@ -1203,9 +1404,9 @@
         zombieAI.zombies = []; zombieAI.toxicClouds = []; zombieAI.acidProjectiles = []; zombieAI.activeBoss = null;
         zombieAI.deadCorpses = []; zombieAI.distractors = [];
 
-        // Rastgele Kat Mutator'ı (4. kattan itibaren, boss katı değilse %35 şans — Daily modda sabit!)
+        // Rastgele Kat Mutator'ı (8. kattan itibaren, boss katı değilse %30 şans — ilk katlar sade ve rahat)
         activeMutator = null;
-        if (floorNum >= 4 && !result.isBossFloor && Math.random() < 0.35) {
+        if (floorNum >= 8 && !result.isBossFloor && Math.random() < 0.30) {
             activeMutator = FLOOR_MUTATORS[Math.floor(Math.random() * FLOOR_MUTATORS.length)];
         }
         renderer.blackout = !!(activeMutator && activeMutator.id === 'blackout');
@@ -1240,9 +1441,23 @@
 
         // Görevler
         objectives.generateObjective(floorNum, result.rooms);
-        if (useDailySeed && typeof clearSeededRandom === 'function') clearSeededRandom();
+        if (useDeterministicFloor && typeof clearSeededRandom === 'function') clearSeededRandom();
+        activeGrenades = [];
         renderer.setEnvironment(map, { doors, gasPipes, electricPuddles, oilSlicks, terminals, crackedWalls, objectives, exitPos });
-        if (activeMutator) showMsg(`${activeMutator.icon} ${activeMutator.name}: ${activeMutator.desc}`, 210);
+        if (result.isBossFloor) {
+            if (typeof audioMgr.playBossSiren === 'function') audioMgr.playBossSiren();
+            if (bossAlarmOverlayEl) {
+                bossAlarmOverlayEl.classList.remove('hidden');
+                if (_bossAlarmTimeout) clearTimeout(_bossAlarmTimeout);
+                _bossAlarmTimeout = setTimeout(() => {
+                    bossAlarmOverlayEl.classList.add('hidden');
+                    _bossAlarmTimeout = null;
+                }, 2600);
+            }
+            showMsg('🚨 UYARI: BOSS KATI — ÖLÜMCÜL TEHDİT!', 220);
+        } else if (activeMutator) {
+            showMsg(`${activeMutator.icon} ${activeMutator.name}: ${activeMutator.desc}`, 210);
+        }
         if (objectives.type === 'keycard') {
             if (zombieAI.zombies.length > 0) {
                 const kz = zombieAI.zombies[randInt(0, zombieAI.zombies.length - 1)];
@@ -1268,15 +1483,26 @@
         player = {
             x: 0, y: 0, angle: 0, pitch: 0, // pitch artık radyan (veya derece * çarpan)
             fov: Math.PI / 3, speed: 4.5, radius: 15, // 3.2 -> 4.5
-            takeDamage: (dmg) => {
+            takeDamage: (dmg, srcX, srcY, cause) => {
                 if (dashInvulnTimer > 0) return;
                 const stats = skillSys.getStats(), effects = progression.getActiveEffects();
                 let shieldMult = shieldTimer > 0 ? 0.5 : 1;
                 const nmDmgMult = difficultyMode === 'nightmare' ? 1.45 : 1;
                 const finalDmg = Math.max(0, dmg * nmDmgMult * stats.armorMult * (1 - effects.armorMult) * shieldMult);
                 if (finalDmg <= 0) return;
+                if (cause) lastDamageCause = cause;
                 health = Math.max(0, health - finalDmg);
                 flashDamage();
+                if (damageIndicatorEl && Number.isFinite(srcX) && Number.isFinite(srcY)) {
+                    const relAngle = Math.atan2(srcX - player.x, -(srcY - player.y)) - (player.angle || 0);
+                    damageIndicatorEl.style.setProperty('--dmg-angle', `${relAngle.toFixed(3)}rad`);
+                    damageIndicatorEl.classList.add('show');
+                    if (_dmgIndTimeout) clearTimeout(_dmgIndTimeout);
+                    _dmgIndTimeout = setTimeout(() => {
+                        damageIndicatorEl.classList.remove('show');
+                        _dmgIndTimeout = null;
+                    }, 460);
+                }
             }
         };
     }
@@ -1386,6 +1612,7 @@
                 return;
             }
             if (weaponSys.tryFire()) {
+                runShotsFired++;
                 gunFiredThisFrame = true; audioMgr.playGunshot(weaponSys.currentIndex);
                 renderer.screenShake = weaponSys.recoil * 1.3; if (!w.auto) lastShotThisClick = true;
                 const stats = skillSys.getStats();
@@ -1473,7 +1700,8 @@
                         if (Math.random() < stats.critChance) dmg *= 2;
                         zombieAI.damageZombie(targetZ, dmg);
                         anyHit = true;
-                        if (isHeadshot) anyHeadshot = true;
+                        runHits++;
+                        if (isHeadshot) { anyHeadshot = true; runHeadshots++; }
 
                         if (w.isFlame) {
                             targetZ._burnTimer = Math.min(180, (targetZ._burnTimer || 0) + 90);
@@ -1602,7 +1830,7 @@
         if (nightVisionTimer > 0) nightVisionTimer--;
         if (adrenalineTimer > 0) adrenalineTimer--;
         if (shieldTimer > 0) shieldTimer--;
-        for (const ep of electricPuddles) { if (ep.active && distBetweenSq(player.x, player.y, ep.x, ep.y) < ep.radius * ep.radius) { player.takeDamage(ep.damage * 0.5); } }
+        for (const ep of electricPuddles) { if (ep.active && distBetweenSq(player.x, player.y, ep.x, ep.y) < ep.radius * ep.radius) { player.takeDamage(ep.damage * 0.5, ep.x, ep.y, 'Elektrik Birikintisi'); } }
     }
 
     // NPC takip AI
@@ -1687,6 +1915,13 @@
         if (objectives.type === 'keycard' && objectives.keycardDropped) { const kr = objectives.pickupKeycard(px, py); if (kr) showMsg(kr.message); }
         
         interactPrompt.classList.toggle('hidden', !nearChest && !nearDoor && !nearNPC && !nearGenerator && !nearTerminal && !nearTurret);
+        const promptMode = (nearChest && nearChest.isCursed && !nearChest.opened) ? 'cursed' : 'normal';
+        if (_lastInteractMode !== promptMode) {
+            _lastInteractMode = promptMode;
+            interactPrompt.innerHTML = promptMode === 'cursed'
+                ? '<kbd>E</kbd> ☠️ Lanetli Sandık (Ödül + Pusu!)'
+                : '<kbd>E</kbd> Etkileşim';
+        }
         nearExit = floorMgr.isNearExit(px, py);
         exitPrompt.classList.toggle('hidden', !nearExit || !canExitFloor());
         nearbyZombieCount = 0;
@@ -1770,7 +2005,7 @@
         }
         cancelGameLoop();
         animFrameId = requestAnimationFrame(gameLoop);
-        updatePlayer(); handleShooting(); applyOilToZombies();
+        updatePlayer(); handleShooting(); updateGrenades(); applyOilToZombies();
         updateElectricPuddles(); checkTraps(); updateNPCs();
         updateTurrets();
 
@@ -1799,6 +2034,7 @@
                 for (const kz of removedZombies) renderer.addDyingZombie(kz, player.x, player.y);
             }
             comboCount += killCount;
+            if (comboCount > runMaxCombo) runMaxCombo = comboCount;
             comboTimer = 240; // ~4 sn seri penceresi
             const comboMult = comboCount >= 10 ? 5 : (comboCount >= 5 ? 3 : (comboCount >= 2 ? 2 : 1));
             const nmRewardMult = difficultyMode === 'nightmare' ? 2 : 1;
@@ -1911,7 +2147,8 @@
             keycardPos: objectives.keycardDropped ? objectives.keycardPos : null,
             distractors: zombieAI.distractors,
             particles: particlePool.active,
-            decals: decalPool.active
+            decals: decalPool.active,
+            grenades: activeGrenades
         };
         // Silah, ADS/Dürbün ve lazeri render3D'den ÖNCE güncelle (1 karelik gecikmeyi önler)
         const isAimingNow = rightMouseDown && !weaponSys.current.isMelee && !weaponSys.isReloading;
@@ -2036,6 +2273,14 @@
         _lastTimerTick = _fpsLastTime;
         _lastTimerStr = '';
         comboCount = 0; comboTimer = 0; _lastComboKey = ''; _footstepAccum = 0;
+        grenadeCount = 2; grenadeCooldown = 0; activeGrenades = [];
+        updateGrenadeHUD();
+        lastDamageCause = 'Aylak'; runShotsFired = 0; runHits = 0; runHeadshots = 0; runMaxCombo = 0; runChestsOpened = 0;
+        runSeedCode = (gameMode === 'normal' && urlChallengeSeed)
+            ? urlChallengeSeed
+            : (typeof generateRandomSeedCode === 'function' ? generateRandomSeedCode() : 'DF100X');
+        if (damageIndicatorEl) damageIndicatorEl.classList.remove('show');
+        if (bossAlarmOverlayEl) bossAlarmOverlayEl.classList.add('hidden');
         if (comboHudEl) comboHudEl.classList.add('hidden');
         if (hitmarkerEl) hitmarkerEl.classList.remove('show', 'headshot');
         if (dailyHudBadge) dailyHudBadge.classList.toggle('hidden', gameMode !== 'daily');
@@ -2072,6 +2317,7 @@
             w.upgradeLevel = 0;
             w._meleeCooldown = 0;
         });
+        // Sadece Levye (melee, slot 0) ile başla; silahlar sandıklardan çıkar (DNA startWeapon varsa açılır)
         if (effects.startWeapon > 0) {
             weaponSys.unlockWeapon(1);
             if (effects.startAmmo > 0) weaponSys.addAmmo(1, effects.startAmmo);
@@ -2135,6 +2381,47 @@
         if (isNewRecord && score > 0) { finalScoreEl.style.color = '#ffd700'; finalScoreEl.textContent = '🏆 ' + score; } else finalScoreEl.style.color = '';
         const dnaInfo = document.getElementById('death-dna');
         if (dnaInfo) dnaInfo.textContent = `🧬 +${deathDNA + totalDNA} DNA (Toplam: ${progression.dna})`;
+        const hsPct = runHits > 0 ? Math.min(100, Math.round((runHeadshots / runHits) * 100)) : 0;
+        if (finalHsRateEl) finalHsRateEl.textContent = `%${hsPct} (${runHeadshots})`;
+
+        // Esprili Ölüm Sebebi & Oyuncu Unvanı
+        const CAUSE_LABELS = {
+            walker: 'klasik bir Aylağa yem oldu',
+            runner: 'kuduz bir Koşucudan kaçamadı',
+            crawler: 'ayak bileğini ısıran Sürüngene takıldı',
+            bloater: 'Şişkin Bloater tarafından ezildi',
+            lurker: 'karanlıkta pusuya yatan Lurker\'a av oldu',
+            spitter: 'asit banyosuna maruz kaldı',
+            armored: 'Zırhlı Zombiye diş geçiremedi',
+            brute: 'devasa Brute\'un yumruğunu yedi',
+            alpha: 'Alfa Sürü Liderine boyun eğdi',
+            wraith: 'görünmez Wraith hayaletine çarpıldı',
+            revenant: 'arkasından dirilen cesede gafil avlandı'
+        };
+        const causePhrase = isVictory
+            ? '100 katın tamamını temizleyip çatıdan helikopterle kaçtı!'
+            : `${floorMgr.currentFloor}. katta ${CAUSE_LABELS[lastDamageCause] || (lastDamageCause + ' yüzünden can verdi')}!`;
+
+        let playerTitle = '🧟 Kule Hayatta Kalanı';
+        if (isVictory) playerTitle = '👑 Kule Fatihi Efsane';
+        else if (runShotsFired === 0 && kills >= 5) playerTitle = '🔧 Gordon Freeman (Sadece Levye!)';
+        else if (lastDamageCause === 'Kendi El Bombası' || lastDamageCause === 'Patlayan Varil') playerTitle = '💥 Kendi Kazdığı Kuyuya Düşen';
+        else if (hsPct >= 42 && runHeadshots >= 5) playerTitle = '🎯 Keskin Göz Beyin Cerrahı';
+        else if (runMaxCombo >= 10) playerTitle = '⚡ Durdurulamaz Seri Kasap';
+        else if (floorMgr.currentFloor <= 2) playerTitle = '🐣 Asansörden Yanlış Katta İnen';
+        else if (floorMgr.currentFloor >= 50) playerTitle = '🔥 Üst Kat Gazisi';
+        else if (runChestsOpened >= 10) playerTitle = '🧰 Ganimet Süpürgesi';
+
+        if (deathEpitaphEl) deathEpitaphEl.textContent = `${currentPlayerName || 'Operatör'} ${causePhrase}`;
+        if (playerTitleBadgeEl) playerTitleBadgeEl.textContent = `🎖️ UNVAN: ${playerTitle}`;
+
+        // Paylaşılabilir Rapor & Aynı Kule Meydan Okuma Linki
+        const baseUrl = window.location.href.split('?')[0].split('#')[0];
+        const seedParam = gameMode === 'daily' ? `DAILY-${dailyInfo.dateKey}` : (runSeedCode || 'DF100X');
+        _lastChallengeLink = `${baseUrl}?seed=${encodeURIComponent(seedParam)}&by=${encodeURIComponent(currentPlayerName || 'Oyuncu')}&f=${floorMgr.currentFloor}`;
+        const durFormatted = LeaderboardManager.formatDuration(runElapsedMs);
+        _lastShareReport = `🧟 DEAD FLOORS — ${currentPlayerName} ${causePhrase}\n🏢 Kat: ${floorMgr.currentFloor}/100 | ⏱️ Süre: ${durFormatted} | 🎯 Headshot: %${hsPct} | 💀 Kill: ${kills}\n🎖️ Unvan: ${playerTitle}\n⚔️ Aynı kulede beni geçebilir misin? ${_lastChallengeLink}`;
+
         renderLeaderboardUI(isVictory);
         renderStartFastestPreview();
         gameOverScreen.classList.remove('hidden');
@@ -2250,6 +2537,28 @@
             merchantPanel.classList.add('hidden');
             advanceFloor();
         });
+    }
+
+    function copyToClipboardWithFeedback(btn, text, successLabel) {
+        if (!btn || !text) return;
+        const orig = btn.textContent;
+        const done = () => {
+            btn.textContent = successLabel;
+            setTimeout(() => { btn.textContent = orig; }, 1800);
+        };
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(text).then(done).catch(() => {
+                window.prompt('Kopyalamak için Ctrl+C:', text);
+            });
+        } else {
+            window.prompt('Kopyalamak için Ctrl+C:', text);
+        }
+    }
+    if (copyReportBtn) {
+        copyReportBtn.addEventListener('click', () => copyToClipboardWithFeedback(copyReportBtn, _lastShareReport, '✅ RAPOR KOPYALANDI!'));
+    }
+    if (copyChallengeBtn) {
+        copyChallengeBtn.addEventListener('click', () => copyToClipboardWithFeedback(copyChallengeBtn, _lastChallengeLink, '✅ LİNK KOPYALANDI!'));
     }
 
     if (startSettingsBtn && settingsPanel) {

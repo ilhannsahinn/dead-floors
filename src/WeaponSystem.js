@@ -4,8 +4,8 @@
 
 // Slot 0 = Melee, 1 = Tabanca, 2 = Pompalı, 3 = Tüfek, 4 = Sniper, 5 = Alev Makinesi
 const WEAPON_DEFS = [
-    { name: 'Levye', isMelee: true, damage: 18, attackRate: 450, magSize: 0, reloadTime: 0, spread: 0, pellets: 0, range: 60, auto: false, recoilAmount: 4, muzzleColor: '#aaaaaa', unlocked: true, meleeRange: 60, meleeArc: 0.8 },
-    { name: 'Tabanca', isMelee: false, damage: 20, fireRate: 350, magSize: 12, reloadTime: 1200, spread: 0.02, pellets: 1, range: 800, auto: false, recoilAmount: 3, muzzleColor: '#ffcc00', unlocked: false, reserveAmmo: 0 },
+    { name: 'Levye', isMelee: true, damage: 25, attackRate: 420, magSize: 0, reloadTime: 0, spread: 0, pellets: 0, range: 72, auto: false, recoilAmount: 4, muzzleColor: '#aaaaaa', unlocked: true, meleeRange: 72, meleeArc: 0.85 },
+    { name: 'Tabanca', isMelee: false, damage: 22, fireRate: 330, magSize: 12, reloadTime: 1150, spread: 0.02, pellets: 1, range: 800, auto: false, recoilAmount: 3, muzzleColor: '#ffcc00', unlocked: false, reserveAmmo: 0 },
     { name: 'Pompalı', isMelee: false, damage: 12, fireRate: 900, magSize: 6, reloadTime: 2200, spread: 0.12, pellets: 7, range: 400, auto: false, recoilAmount: 10, muzzleColor: '#ff8800', unlocked: false, reserveAmmo: 0 },
     { name: 'Tüfek', isMelee: false, damage: 15, fireRate: 90, magSize: 30, reloadTime: 1800, spread: 0.04, pellets: 1, range: 1000, auto: true, recoilAmount: 2, muzzleColor: '#ffaa00', unlocked: false, reserveAmmo: 0 },
     { name: 'Sniper', isMelee: false, damage: 75, fireRate: 1100, magSize: 5, reloadTime: 2400, spread: 0.004, pellets: 1, range: 1400, auto: false, recoilAmount: 12, muzzleColor: '#66eeff', unlocked: false, reserveAmmo: 0, piercing: true },

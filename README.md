@@ -28,6 +28,7 @@
 | `SOL TIK` | Ateş Et / Levye Savur |
 | `SAĞ TIK` | Nişan Al (ADS) / Sniper Dürbün |
 | `SHIFT` | Dash / Hızlı Kaçınma |
+| `G` | El Bombası Fırlat |
 | `1 - 6` | Silah Değiştir |
 | `R` | Şarjör Değiştir |
 | `E` | Etkileşim (Kapı, Sandık, Terminal, Jeneratör, Üst Kat) |

@@ -26,7 +26,9 @@ class FloorManager {
     }
 
     getDifficulty() {
-        return 1.0 + (this.currentFloor - 1) * (4.0 / (this.maxFloors - 1));
+        // İlk katlar kolay (0.55x), 20. katta standart (1.0x), üst katlara doğru kademeli ivmelenen eğri (4.8x)
+        const t = Math.max(0, (this.currentFloor - 1) / Math.max(1, this.maxFloors - 1));
+        return 0.55 + 4.25 * Math.pow(t, 1.35);
     }
 
     generateFloor(floorNum) {

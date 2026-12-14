@@ -54,14 +54,26 @@ class ZombieAI {
         const skins = ['#8a9a7a', '#7a8a6a', '#6a7a5a', '#5a6b4a', '#a1a191', '#8b8b7b', '#b0b0a0'];
         const clothes = ['#4a4a3a', '#3a2a1a', '#2a2a2a', '#5a4a2a', '#1a2a3a', '#3a1a0a', '#444444'];
         
+        const hpMult = difficultyMult < 1
+            ? (0.45 + difficultyMult * 0.55)
+            : (1 + (difficultyMult - 1) * 0.34);
+        const spdMult = difficultyMult < 1
+            ? (0.72 + difficultyMult * 0.28)
+            : (1 + (difficultyMult - 1) * 0.15);
+        const dmgMult = difficultyMult < 1
+            ? (0.5 + difficultyMult * 0.5)
+            : (1 + (difficultyMult - 1) * 0.22);
+
+        const scaledHP = Math.max(12, Math.round(base.health * hpMult));
         const z = {
             id: this._nextId++,
             x, y, angle: Math.random() * Math.PI * 2,
             ...base,
-            health: Math.round(base.health * (1 + (difficultyMult - 1) * 0.3)),
-            maxHealth: Math.round(base.health * (1 + (difficultyMult - 1) * 0.3)),
-            speed: base.speed * (1 + (difficultyMult - 1) * 0.15),
-            damage: Math.round(base.damage * (1 + (difficultyMult - 1) * 0.2)),
+            health: scaledHP,
+            maxHealth: scaledHP,
+            speed: base.speed * spdMult,
+            damage: Math.max(4, Math.round(base.damage * dmgMult)),
+            _spawnDiff: difficultyMult,
             state: typeName === 'lurker' ? ZState.AMBUSH : ZState.IDLE,
             stateTimer: typeName === 'lurker' ? 9999 : randInt(30, 120),
             wanderAngle: Math.random() * Math.PI * 2,
@@ -111,7 +123,8 @@ class ZombieAI {
             this.toxicClouds[i].radius += 0.3;
             if (this.toxicClouds[i].life <= 0) { this.toxicClouds.splice(i, 1); continue; }
             if (this._distSq(player.x, player.y, this.toxicClouds[i].x, this.toxicClouds[i].y) < this.toxicClouds[i].radius * this.toxicClouds[i].radius) {
-                player.takeDamage(0.5);
+                const tc = this.toxicClouds[i];
+                player.takeDamage(0.5, tc.x, tc.y, tc.isFire ? 'Alev Bulutu' : 'Zehirli Gaz Bulutu');
             }
         }
 
@@ -127,7 +140,7 @@ class ZombieAI {
             if (p.life <= 0) { this.acidProjectiles.splice(i, 1); continue; }
             // Oyuncu çarpışması
             if (distBetween(p.x, p.y, player.x, player.y) < 20) {
-                player.takeDamage(p.damage);
+                player.takeDamage(p.damage, p.x, p.y, 'Spitter Asit Tükürüğü');
                 this.acidProjectiles.splice(i, 1); continue;
             }
         }
@@ -246,7 +259,7 @@ class ZombieAI {
                 this._moveWithCollision(z, Math.cos(z.angle) * cSpd, Math.sin(z.angle) * cSpd, map, doors);
                 z.stateTimer--;
                 const hitR = z.radius + 25;
-                if (distSq < hitR * hitR) { player.takeDamage(z.damage * 1.5); z._isCharging = false; z.state = ZState.CHASE; z.stateTimer = 60; }
+                if (distSq < hitR * hitR) { player.takeDamage(z.damage * 1.5, z.x, z.y, 'Boss Omuz Hücumu'); z._isCharging = false; z.state = ZState.CHASE; z.stateTimer = 60; }
                 if (z.stateTimer <= 0) { z._isCharging = false; z.state = ZState.CHASE; z.stateTimer = 60; }
                 continue;
             }
@@ -362,7 +375,7 @@ class ZombieAI {
                     z.stateTimer--;
                     const biteHitR = z.radius + 25;
                     const biteReleaseR = z.radius + 40;
-                    if (distSq < biteHitR * biteHitR && z.attackTimer <= 0) { player.takeDamage(Math.round(z.damage * auraDmgMult)); z.attackTimer = z.attackCooldown; }
+                    if (distSq < biteHitR * biteHitR && z.attackTimer <= 0) { player.takeDamage(Math.round(z.damage * auraDmgMult), z.x, z.y, z.isBoss ? (z._enraged ? 'Öfkeli Boss' : 'Boss') : z.type); z.attackTimer = z.attackCooldown; }
                     if (z.stateTimer <= 0 || distSq > biteReleaseR * biteReleaseR) { z.state = ZState.CHASE; z.stateTimer = 999; }
                     break;
             }
@@ -530,9 +543,10 @@ class ZombieAI {
                 if (z.bossAbility === 'toxicCloud') {
                     this.toxicClouds.push({ x: z.x, y: z.y, radius: 40, life: 300, color: 'rgba(50,200,50,0.4)' });
                 }
-                // Ceset dirilmesi: %20 şans, revenant ve boss hariç
-                if (z.type !== 'revenant' && !z.isBoss && Math.random() < 0.2) {
-                    this.deadCorpses.push({ x: z.x, y: z.y, timer: 300, diff: 1 });
+                // Ceset dirilmesi: erken katlarda kapalı (diff >= 0.9 ~16. kattan itibaren kademeli %8 -> %20)
+                const revChance = (z._spawnDiff || 1) < 0.9 ? 0 : Math.min(0.2, 0.08 + ((z._spawnDiff || 1) - 0.9) * 0.05);
+                if (z.type !== 'revenant' && !z.isBoss && revChance > 0 && Math.random() < revChance) {
+                    this.deadCorpses.push({ x: z.x, y: z.y, timer: 300, diff: z._spawnDiff || 1 });
                 }
                 if (z === this.activeBoss) this.activeBoss = null;
                 if (audioManager && audioManager.playZombieDeath3D) audioManager.playZombieDeath3D(z.x, z.y);
@@ -543,18 +557,18 @@ class ZombieAI {
     }
 
     static pickType(floor) {
-        const pool = [{ type: 'walker', weight: Math.max(20, 100 - floor) }];
-        if (floor >= 10) pool.push({ type: 'crawler', weight: 10 });
+        const pool = [{ type: 'walker', weight: Math.max(20, 105 - floor) }];
+        if (floor >= 12) pool.push({ type: 'crawler', weight: 9 });
         if (floor >= 20) {
-            pool.push({ type: 'runner', weight: 22 });
-            pool.push({ type: 'wraith', weight: 6 });
+            pool.push({ type: 'runner', weight: 18 });
+            if (floor >= 26) pool.push({ type: 'wraith', weight: 6 });
         }
-        if (floor >= 30) pool.push({ type: 'lurker', weight: 12 });
-        if (floor >= 35) pool.push({ type: 'alpha', weight: 6 });
-        if (floor >= 40) pool.push({ type: 'spitter', weight: 12 });
+        if (floor >= 32) pool.push({ type: 'lurker', weight: 12 });
+        if (floor >= 38) pool.push({ type: 'alpha', weight: 6 });
+        if (floor >= 42) pool.push({ type: 'spitter', weight: 12 });
         if (floor >= 50) pool.push({ type: 'bloater', weight: 14 });
         if (floor >= 60) pool.push({ type: 'armored', weight: 10 });
-        if (floor >= 70) pool.push({ type: 'brute', weight: 7 });
+        if (floor >= 70) pool.push({ type: 'brute', weight: 8 });
 
         let total = 0;
         for (const entry of pool) total += entry.weight;
@@ -566,6 +580,9 @@ class ZombieAI {
         return pool[pool.length - 1].type;
     }
 
-    static getZombieCount(floor, difficulty) { return Math.round((4 + floor * 0.3) * (1 + (difficulty - 1) * 0.2)); }
+    static getZombieCount(floor, difficulty) {
+        // Kat 1-3: 3 zombi, Kat 10: 5 zombi, Kat 20: 7 zombi, Kat 50: 16 zombi, Kat 100: 33 zombi
+        return Math.max(3, Math.round(2.5 + floor * 0.18 + Math.pow(floor, 1.35) * 0.024));
+    }
     static isBossFloor(floor) { return floor > 1 && floor % 10 === 0; }
 }

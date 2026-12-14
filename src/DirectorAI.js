@@ -42,8 +42,8 @@ class DirectorAI {
             this._relaxTimer = 0;
         }
 
-        // Çok uzun süre sakin geçtiyse → Horde tetikle
-        if (this._relaxTimer > 600 && !this.hordeActive && totalZombies < 3 && floorNum > 3) {
+        // Çok uzun süre sakin geçtiyse → Horde tetikle (ilk 12 katta sürpriz sürü yok, rahat keşif)
+        if (this._relaxTimer > 960 && !this.hordeActive && totalZombies < 3 && floorNum >= 13) {
             this._relaxTimer = 0;
             return this._triggerHorde(floorNum);
         }

@@ -47,12 +47,13 @@ class LootManager {
             { name: 'Medikal Kit', type: 'health', icon: '💉', rarity: 'rare', baseWeight: 5, value: 60, color: '#ba68c8', canStore: true, useType: 'heal', healAmount: 60 },
             { name: 'Tam İyileşme', type: 'health', icon: '❤️‍🔥', rarity: 'legendary', baseWeight: 2, value: 100, color: '#ff5252' },
 
-            // --- MERMİ (düşük miktarlar → zorluk) ---
-            { name: 'Tabanca Mermisi (6)', type: 'ammo', icon: '🔫', rarity: 'common', baseWeight: 22, value: 6, color: '#ffd54f', weaponIndex: 1 },
-            { name: 'Pompalı Mermisi (4)', type: 'ammo', icon: '💥', rarity: 'uncommon', baseWeight: 12, value: 4, color: '#ff8a65', weaponIndex: 2 },
-            { name: 'Tüfek Mermisi (15)', type: 'ammo', icon: '🎯', rarity: 'uncommon', baseWeight: 10, value: 15, color: '#ffb74d', weaponIndex: 3 },
+            // --- MERMİ (dengeli başlangıç miktarları) ---
+            { name: 'Tabanca Mermisi (10)', type: 'ammo', icon: '🔫', rarity: 'common', baseWeight: 24, value: 10, color: '#ffd54f', weaponIndex: 1 },
+            { name: 'Pompalı Mermisi (6)', type: 'ammo', icon: '💥', rarity: 'uncommon', baseWeight: 13, value: 6, color: '#ff8a65', weaponIndex: 2 },
+            { name: 'Tüfek Mermisi (20)', type: 'ammo', icon: '🎯', rarity: 'uncommon', baseWeight: 11, value: 20, color: '#ffb74d', weaponIndex: 3 },
             { name: 'Sniper Mermisi (5)', type: 'ammo', icon: '🔭', rarity: 'rare', baseWeight: 5, value: 5, color: '#66eeff', weaponIndex: 4 },
             { name: 'Alev Yakıtı (30)', type: 'ammo', icon: '🔥', rarity: 'rare', baseWeight: 5, value: 30, color: '#ff7043', weaponIndex: 5 },
+            { name: 'El Bombası (+1)', type: 'grenade', icon: '💣', rarity: 'uncommon', baseWeight: 8, value: 1, color: '#ffaa44' },
 
             // --- SİLAHLAR (1 şarjör mermiyle) ---
             // weaponIndex = WeaponSystem slot; giveAmmo = sadece bu kadar ammo ver
@@ -216,7 +217,7 @@ class LootManager {
         return null;
     }
 
-    getChestCount(floor) { return Math.max(1, Math.round(4 - (floor / 100) * 2 + Math.random() * 2)); }
+    getChestCount(floor) { return Math.max(2, Math.round(5 - (floor / 100) * 2.2 + Math.random() * 1.5)); }
     resetNotes() { this.foundNotes.clear(); }
     resetMaterials() {
         for (const k in this.materials) this.materials[k] = 0;

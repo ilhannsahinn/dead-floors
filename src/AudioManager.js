@@ -609,6 +609,66 @@ class AudioManager {
         src.start(t, offset, 0.062);
     }
 
+    playGrenadeBounce() {
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        const o = this.ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(1450, t);
+        o.frequency.exponentialRampToValueAtTime(620, t + 0.045);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+        o.connect(g); g.connect(this.sfxGain);
+        o.start(t); o.stop(t + 0.055);
+    }
+
+    playCursedChest() {
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        // Karanlık uğursuz akor + metalik çınlama
+        [110, 130.81, 164.81, 659.25].forEach((freq, i) => {
+            const o = this.ctx.createOscillator();
+            o.type = i < 3 ? 'sawtooth' : 'sine';
+            o.frequency.setValueAtTime(freq, t);
+            o.frequency.exponentialRampToValueAtTime(freq * 0.92, t + 0.65);
+            const lp = this.ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = i < 3 ? 340 : 1800;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, t);
+            g.gain.linearRampToValueAtTime(i < 3 ? 0.11 : 0.14, t + 0.04);
+            g.gain.exponentialRampToValueAtTime(0.001, t + 0.7);
+            o.connect(lp); lp.connect(g); g.connect(this.sfxGain);
+            o.start(t); o.stop(t + 0.72);
+        });
+    }
+
+    playBossSiren() {
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        // İki dalgalı derin acil durum boss sireni
+        for (let w = 0; w < 2; w++) {
+            const st = t + w * 0.82;
+            const o = this.ctx.createOscillator();
+            o.type = 'sawtooth';
+            o.frequency.setValueAtTime(185, st);
+            o.frequency.linearRampToValueAtTime(370, st + 0.38);
+            o.frequency.linearRampToValueAtTime(175, st + 0.78);
+            const lp = this.ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 620;
+            const g = this.ctx.createGain();
+            g.gain.setValueAtTime(0.001, st);
+            g.gain.linearRampToValueAtTime(0.18, st + 0.08);
+            g.gain.linearRampToValueAtTime(0.15, st + 0.55);
+            g.gain.exponentialRampToValueAtTime(0.001, st + 0.8);
+            o.connect(lp); lp.connect(g); g.connect(this.sfxGain);
+            o.start(st); o.stop(st + 0.82);
+        }
+    }
+
     // ===== UI SESLERİ =====
     playChestOpen() {
         if (!this.ctx) return;

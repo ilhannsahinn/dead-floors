@@ -45,6 +45,8 @@
                 <span class="hm-line hm-bl"></span>
                 <span class="hm-line hm-br"></span>
             </div>
+            <div id="damage-indicator"></div>
+            <div id="boss-alarm-overlay" class="hidden"></div>
             <div id="sniper-scope" class="hidden">
                 <div class="scope-ring"></div>
                 <div class="scope-h"></div>
@@ -78,6 +80,7 @@
                     <div id="weapon-name">Tabanca</div>
                     <div id="ammo-display"><span id="ammo-current">12</span><span class="ammo-sep">/</span><span
                             id="ammo-reserve">∞</span></div>
+                    <div id="grenade-hud">💣 <span id="grenade-count">2</span> <kbd>G</kbd></div>
                 </div>
                 <div id="score-section">
                     <div class="hud-label">SKOR</div>
@@ -228,6 +231,7 @@
                             <div class="control"><kbd>SOL TIK</kbd><span>Ateş Et / Levye</span></div>
                             <div class="control"><kbd>SAĞ TIK</kbd><span>Nişan Al / Dürbün (ADS)</span></div>
                             <div class="control"><kbd>SHIFT</kbd><span>Dash / Kaçın</span></div>
+                            <div class="control"><kbd>G</kbd><span>El Bombası Fırlat</span></div>
                             <div class="control"><kbd>1 - 6</kbd><span>Silah Değiştir</span></div>
                             <div class="control"><kbd>R</kbd><span>Şarjör Değiştir</span></div>
                             <div class="control"><kbd>E</kbd><span>Etkileşim / Kapı / Sandık</span></div>
@@ -275,6 +279,8 @@
                 </div>
 
                 <div class="elev-console-divider"></div>
+
+                <div id="challenge-banner" class="challenge-banner hidden"></div>
 
                 <div class="player-name-box elev-field">
                     <label for="player-name-input">OPERATÖR / OYUNCU ADI</label>
@@ -343,7 +349,7 @@
                 <div id="lb-online-status" class="lb-online-status">💾 Yerel Kayıt</div>
                 <div class="lb-tabs">
                     <button id="lb-tab-fastest" class="lb-tab active">⏱️ EN HIZLI BİTİRENLER</button>
-                    <button id="lb-tab-scores" class="lb-tab">🔥 EN YÜKSEK SKORLAR</button>
+                    <button id="lb-tab-scores" class="lb-tab">🏢 EN YÜKSEK KAT &amp; SKOR</button>
                 </div>
                 <div id="lb-modal-body" class="lb-modal-body"></div>
                 <button id="lb-close-btn" class="menu-btn">KAPAT</button>
@@ -354,14 +360,21 @@
         <div id="game-over-screen" class="overlay hidden">
             <div class="menu-content">
                 <h1 id="game-over-title" class="glitch-text">ÖLDÜN</h1>
+                <div id="death-epitaph" class="death-epitaph"></div>
+                <div id="player-title-badge" class="player-title-badge"></div>
                 <div class="final-stats">
                     <div class="stat-row"><span>Oyuncu</span><span id="final-player-name">-</span></div>
                     <div class="stat-row"><span>Ulaşılan Kat</span><span id="final-floor">1</span></div>
                     <div class="stat-row"><span>Süre</span><span id="final-time">00:00.0</span></div>
                     <div class="stat-row"><span>Toplam Skor</span><span id="final-score">0</span></div>
                     <div class="stat-row"><span>Öldürülen Zombi</span><span id="final-kills">0</span></div>
+                    <div class="stat-row"><span>Headshot Oranı</span><span id="final-hs-rate">%0</span></div>
                     <div class="stat-row" style="color:#44ff88"><span>DNA Kazancı</span><span id="death-dna">🧬
                             +0</span></div>
+                </div>
+                <div class="share-actions-row">
+                    <button id="copy-report-btn" class="share-action-btn" type="button">📋 RAPORU KOPYALA</button>
+                    <button id="copy-challenge-btn" class="share-action-btn challenge-btn" type="button">🔗 AYNI KULEDE KAPIŞ</button>
                 </div>
                 <button id="restart-btn" class="menu-btn">TEKRAR DENE</button>
             </div>

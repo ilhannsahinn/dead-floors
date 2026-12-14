@@ -181,6 +181,7 @@ class Renderer {
             wallLocked: fastMat({ color: 0xb86677, map: this.procTextures.wallLocked }),
             zombieDefault: fastMat({ color: 0x3a4a2a }),
             chestClosed: fastMat({ color: 0xc8a472, map: this.procTextures.chest }),
+            chestCursed: fastMat({ color: 0xffaa22, map: this.procTextures.chest, emissive: 0x551100 }),
             chestOpen: fastMat({ color: 0x665038, map: this.procTextures.chest }),
             barrel: fastMat({ color: 0xdd4444, map: this.procTextures.barrel }),
             exit: new THREE.MeshBasicMaterial({ color: 0x00ff88, transparent: true, opacity: 0.42, depthWrite: false }),
@@ -1221,12 +1222,17 @@ class Renderer {
             const chestGeo = new THREE.BoxGeometry(20, 20, 30);
             this.imChestOpen = new THREE.InstancedMesh(chestGeo, this.materials.chestOpen, 100);
             this.imChestClosed = new THREE.InstancedMesh(chestGeo, this.materials.chestClosed, 100);
+            this.imChestCursed = new THREE.InstancedMesh(chestGeo, this.materials.chestCursed, 16);
             this.imChestOpen.frustumCulled = false;
             this.imChestClosed.frustumCulled = false;
+            this.imChestCursed.frustumCulled = false;
             this.imChestOpen.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             this.imChestClosed.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.imChestCursed.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.imChestCursed.count = 0;
             this.interactableGroup.add(this.imChestOpen);
             this.interactableGroup.add(this.imChestClosed);
+            this.interactableGroup.add(this.imChestCursed);
 
             const barrelGeo = new THREE.CylinderGeometry(12, 12, 30, 8);
             this.imBarrel = new THREE.InstancedMesh(barrelGeo, this.materials.barrel, 100);
@@ -1256,7 +1262,7 @@ class Renderer {
         let chestHash = safeChests.length * 131;
         for (let i = 0; i < safeChests.length; i++) {
             const c = safeChests[i];
-            if (c) chestHash = ((chestHash * 31) ^ ((c.x | 0) + ((c.y | 0) << 1) + (c.opened ? 7 : 0))) | 0;
+            if (c) chestHash = ((chestHash * 31) ^ ((c.x | 0) + ((c.y | 0) << 1) + (c.opened ? 7 : 0) + (c.isCursed ? 29 : 0))) | 0;
         }
         let barrelHash = safeBarrels.length * 131;
         for (let i = 0; i < safeBarrels.length; i++) {
@@ -1271,19 +1277,24 @@ class Renderer {
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
 
-        let oIdx = 0, cIdx = 0;
+        let oIdx = 0, cIdx = 0, curIdx = 0;
         for (let i = 0; i < safeChests.length; i++) {
             const c = safeChests[i];
             if (!c) continue;
-            dummy.position.set(c.x, 10, c.y);
+            dummy.position.set(c.x, c.isCursed && !c.opened ? 12 : 10, c.y);
+            dummy.scale.set(c.isCursed && !c.opened ? 1.15 : 1, c.isCursed && !c.opened ? 1.15 : 1, c.isCursed && !c.opened ? 1.15 : 1);
             dummy.updateMatrix();
             if (c.opened && oIdx < 100) this.imChestOpen.setMatrixAt(oIdx++, dummy.matrix);
+            else if (!c.opened && c.isCursed && curIdx < 16) this.imChestCursed.setMatrixAt(curIdx++, dummy.matrix);
             else if (!c.opened && cIdx < 100) this.imChestClosed.setMatrixAt(cIdx++, dummy.matrix);
         }
+        dummy.scale.set(1, 1, 1);
         this.imChestOpen.count = oIdx;
         this.imChestClosed.count = cIdx;
+        this.imChestCursed.count = curIdx;
         this.imChestOpen.instanceMatrix.needsUpdate = true;
         this.imChestClosed.instanceMatrix.needsUpdate = true;
+        this.imChestCursed.instanceMatrix.needsUpdate = true;
 
         let bIdx = 0;
         for (let i = 0; i < safeBarrels.length; i++) {
@@ -1330,6 +1341,7 @@ class Renderer {
         this.imDistractors = this._createInstancedPool(new THREE.OctahedronGeometry(8, 0), this.materials.distractor, 16, false);
         this.imParticles = this._createInstancedPool(new THREE.BoxGeometry(1, 1, 1), this.materials.particle, 200, true);
         this.imDecals = this._createInstancedPool(new THREE.CylinderGeometry(1, 1, 0.3, 10), this.materials.decal, 200, true);
+        this.imGrenades = this._createInstancedPool(new THREE.SphereGeometry(4.2, 8, 8), this.materials.particle, 12, true);
 
         this.keycardMesh = new THREE.Mesh(new THREE.BoxGeometry(14, 10, 2), this.materials.keycard);
         this.keycardMesh.visible = false;
@@ -1350,6 +1362,7 @@ class Renderer {
             this.imDistractors,
             this.imParticles,
             this.imDecals,
+            this.imGrenades,
             this.keycardMesh
         );
     }
@@ -1696,6 +1709,28 @@ class Renderer {
             this.imDecals.count = decIdx;
             this.imDecals.instanceMatrix.needsUpdate = true;
             if (this.imDecals.instanceColor) this.imDecals.instanceColor.needsUpdate = true;
+        }
+
+        // 15. Fırlatılan El Bombaları (sadece havada/yerde bomba varsa güncellenir)
+        const grenades = Array.isArray(extras.grenades) ? extras.grenades : [];
+        if (grenades.length > 0 || (this.imGrenades && this.imGrenades.count > 0)) {
+            let gIdx = 0;
+            for (let i = 0; i < grenades.length && gIdx < 12; i++) {
+                const gr = grenades[i];
+                if (!gr || gr.timer <= 0) continue;
+                dummy.position.set(gr.x, Math.max(4, gr.zHeight || 5), gr.y);
+                dummy.rotation.set(this._animTime * 4, this._animTime * 3, 0);
+                dummy.scale.set(1, 1, 1);
+                dummy.updateMatrix();
+                this.imGrenades.setMatrixAt(gIdx, dummy.matrix);
+                const blink = gr.timer < 30 ? (gr.timer % 6 < 3) : (gr.timer % 14 < 4);
+                this._tempColor.setHex(blink ? 0xff3300 : 0x4b6b3b);
+                this.imGrenades.setColorAt(gIdx, this._tempColor);
+                gIdx++;
+            }
+            this.imGrenades.count = gIdx;
+            this.imGrenades.instanceMatrix.needsUpdate = true;
+            if (this.imGrenades.instanceColor) this.imGrenades.instanceColor.needsUpdate = true;
         }
     }
 
@@ -2672,12 +2707,13 @@ class Renderer {
             }
         }
 
-        // 3. Sandıklar
+        // 3. Sandıklar (lanetli sandık mor/kırmızı parlak)
         if (Array.isArray(ents.chests)) {
             for (const c of ents.chests) {
                 if (!c) continue;
-                ctx.fillStyle = c.opened ? '#4b3b22' : '#ffd700';
-                ctx.fillRect(toMapX(c.x) - 2, toMapY(c.y) - 2, 4, 4);
+                ctx.fillStyle = c.opened ? '#4b3b22' : (c.isCursed ? '#ff3366' : '#ffd700');
+                const sz = c.isCursed && !c.opened ? 5 : 4;
+                ctx.fillRect(toMapX(c.x) - sz * 0.5, toMapY(c.y) - sz * 0.5, sz, sz);
             }
         }
 

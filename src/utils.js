@@ -99,3 +99,22 @@ function setSeededRandom(seedInt) {
 function clearSeededRandom() {
     Math.random = _nativeRandom;
 }
+
+function hashSeedCode(codeStr) {
+    const s = String(codeStr || '').trim().toUpperCase();
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h || 1234567;
+}
+
+function generateRandomSeedCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 6; i++) {
+        out += chars[Math.floor(_nativeRandom() * chars.length)];
+    }
+    return out;
+}

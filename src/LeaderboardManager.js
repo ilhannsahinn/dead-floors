@@ -10,10 +10,12 @@ class LeaderboardManager {
         this.FASTEST_KEY = 'deadfloors_fastest_finishers';
         this.HISTORY_KEY = 'deadfloors_history';
         this.PLAYER_NAME_KEY = 'deadfloors_player_name';
-        this.MAX_SCORES = 10;
+        this.MAX_SCORES = 15;
         this.MAX_FASTEST = 15;
         this.MAX_HISTORY = 25;
         this._remoteFastest = null;
+        this._remoteScores = null;
+        this._workerSupportsV2 = false;
     }
 
     static formatDuration(ms) {
@@ -56,6 +58,9 @@ class LeaderboardManager {
     }
 
     getScores() {
+        if (Array.isArray(this._remoteScores) && this._remoteScores.length > 0) {
+            return this._remoteScores;
+        }
         try {
             return JSON.parse(localStorage.getItem(this.STORAGE_KEY)) || [];
         } catch { return []; }
@@ -85,13 +90,18 @@ class LeaderboardManager {
         };
 
         scores.push(entry);
-        scores.sort((a, b) => b.score - a.score);
+        scores.sort((a, b) => (b.floor - a.floor) || (b.score - a.score));
         if (scores.length > this.MAX_SCORES) scores.length = this.MAX_SCORES;
 
         try {
             localStorage.setItem(this.STORAGE_KEY, JSON.stringify(scores));
         } catch (e) { /* ignore storage errors */ }
         this._addToHistory(entry);
+
+        // Worker v2 destekliyorsa global "En Yüksek Kat & Skor" tablosuna da gönder
+        if (this._workerSupportsV2 && (floor > 1 || score > 0)) {
+            this._syncRemoteScores(entry);
+        }
 
         return scores[0] === entry;
     }
@@ -187,19 +197,48 @@ class LeaderboardManager {
 
         const api = this._getWorkerApiUrl();
         if (!api) return this.getFastestFinishers();
+        const cleanApi = api.replace(/\/+$/, '');
         try {
-            const res = await fetch(api, { method: 'GET', headers: { 'Accept': 'application/json' } });
-            if (!res.ok) return this.getFastestFinishers();
-            const data = await res.json();
-            if (Array.isArray(data)) {
-                this._remoteFastest = data
-                    .filter(e => e && Number.isFinite(e.durationMs))
-                    .sort((a, b) => a.durationMs - b.durationMs)
-                    .slice(0, this.MAX_FASTEST);
-                try { localStorage.setItem(this.FASTEST_KEY, JSON.stringify(this._remoteFastest)); } catch (e) { }
+            const res = await fetch(cleanApi, { method: 'GET', headers: { 'Accept': 'application/json' } });
+            if (res.ok) {
+                this._workerSupportsV2 = res.headers && res.headers.get('X-DeadFloors-Api') === 'v2';
+                const data = await res.json();
+                if (Array.isArray(data)) {
+                    this._remoteFastest = data
+                        .filter(e => e && Number.isFinite(e.durationMs))
+                        .sort((a, b) => a.durationMs - b.durationMs)
+                        .slice(0, this.MAX_FASTEST);
+                    try { localStorage.setItem(this.FASTEST_KEY, JSON.stringify(this._remoteFastest)); } catch (e) { }
+                }
+            }
+            if (this._workerSupportsV2) {
+                const sRes = await fetch(`${cleanApi}/scores`, { method: 'GET', headers: { 'Accept': 'application/json' } });
+                if (sRes.ok) {
+                    const sData = await sRes.json();
+                    if (Array.isArray(sData)) {
+                        this._remoteScores = sData
+                            .filter(e => e && (Number.isFinite(e.floor) || Number.isFinite(e.score)))
+                            .sort((a, b) => ((b.floor || 1) - (a.floor || 1)) || ((b.score || 0) - (a.score || 0)))
+                            .slice(0, this.MAX_SCORES);
+                        try { localStorage.setItem(this.STORAGE_KEY, JSON.stringify(this._remoteScores)); } catch (e) { }
+                    }
+                }
             }
         } catch (e) { }
         return this.getFastestFinishers();
+    }
+
+    _syncRemoteScores(entry) {
+        const api = this._getWorkerApiUrl();
+        if (!api || !this._workerSupportsV2 || typeof fetch !== 'function') return;
+        const cleanApi = api.replace(/\/+$/, '');
+        try {
+            fetch(`${cleanApi}/scores`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(entry)
+            }).catch(() => {});
+        } catch (e) { }
     }
 
     _syncRemoteFastest(method, payload) {
