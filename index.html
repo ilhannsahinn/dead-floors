@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dead Floors — 100 Katlı Zombi Hayatta Kalma</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div id="game-container">
+        <div id="custom-cursor"></div>
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- HUD -->
+        <div id="hud" class="hidden">
+            <div id="hud-top">
+                <div id="top-left-info">
+                    <div id="minimap-container"><canvas id="minimap" width="160" height="160"></canvas></div>
+                    <div id="fps-counter">60 FPS</div>
+                </div>
+                <div id="top-right-info">
+                    <div id="daily-hud-badge" class="daily-hud-badge hidden">📅 GÜNLÜK KULE</div>
+                    <div id="mutator-hud" class="mutator-hud hidden"></div>
+                    <div id="biome-name" style="font-size:10px;color:#888;letter-spacing:2px;margin-bottom:2px"></div>
+                    <div id="floor-info">KAT <span id="floor-num">1</span> / 100</div>
+                    <div id="wave-info">Kalan: <span id="zombies-left">0</span></div>
+                    <div id="run-timer">⏱️ 00:00.0</div>
+                    <div id="objective-hud" style="font-size:12px;color:#ffd740;margin-top:4px"></div>
+                </div>
+            </div>
+
+            <div id="crosshair">
+                <div class="ch-line ch-top"></div>
+                <div class="ch-line ch-bottom"></div>
+                <div class="ch-line ch-left"></div>
+                <div class="ch-line ch-right"></div>
+                <div class="ch-dot"></div>
+            </div>
+            <div id="hitmarker">
+                <span class="hm-line hm-tl"></span>
+                <span class="hm-line hm-tr"></span>
+                <span class="hm-line hm-bl"></span>
+                <span class="hm-line hm-br"></span>
+            </div>
+            <div id="sniper-scope" class="hidden">
+                <div class="scope-ring"></div>
+                <div class="scope-h"></div>
+                <div class="scope-v"></div>
+                <div class="scope-dot"></div>
+            </div>
+            <div id="combo-hud" class="hidden">🔥 x2 KOMBO</div>
+            <div id="achievement-toast" class="hidden">
+                <div id="ach-toast-icon">🏆</div>
+                <div>
+                    <div id="ach-toast-title">BAŞARIM AÇILDI</div>
+                    <div id="ach-toast-desc">Açıklama</div>
+                </div>
+            </div>
+
+            <div id="hud-bottom">
+                <div id="health-section">
+                    <div class="hud-label">SAĞLIK</div>
+                    <div id="health-bar-bg">
+                        <div id="health-bar"></div>
+                    </div>
+                    <span id="health-text">100</span>
+                </div>
+                <div id="stamina-section">
+                    <div class="hud-label">STAMİNA</div>
+                    <div id="stamina-bar-bg">
+                        <div id="stamina-bar"></div>
+                    </div>
+                </div>
+                <div id="weapon-section">
+                    <div id="weapon-name">Tabanca</div>
+                    <div id="ammo-display"><span id="ammo-current">12</span><span class="ammo-sep">/</span><span
+                            id="ammo-reserve">∞</span></div>
+                </div>
+                <div id="score-section">
+                    <div class="hud-label">SKOR</div>
+                    <span id="score-text">0</span>
+                </div>
+            </div>
+
+            <div id="weapon-slots">
+                <div class="weapon-slot active" data-slot="0"><span class="slot-key">1</span><span
+                        class="slot-name">Levye</span></div>
+                <div class="weapon-slot locked" data-slot="1"><span class="slot-key">2</span><span class="slot-name">🔒
+                        Tabanca</span></div>
+                <div class="weapon-slot locked" data-slot="2"><span class="slot-key">3</span><span class="slot-name">🔒
+                        Pompalı</span></div>
+                <div class="weapon-slot locked" data-slot="3"><span class="slot-key">4</span><span class="slot-name">🔒
+                        Tüfek</span></div>
+                <div class="weapon-slot locked" data-slot="4"><span class="slot-key">5</span><span class="slot-name">🔒
+                        Sniper</span></div>
+                <div class="weapon-slot locked" data-slot="5"><span class="slot-key">6</span><span class="slot-name">🔒
+                        Alev</span></div>
+            </div>
+
+            <div id="push-hint" class="hidden"><kbd>SPACE</kbd> İt</div>
+            <div id="interact-prompt" class="hidden"><kbd>E</kbd> Etkileşim</div>
+            <div id="exit-prompt" class="hidden"><kbd>E</kbd> Üst Kata Çık</div>
+            <div id="loot-popup" class="hidden">
+                <div id="loot-icon"></div>
+                <div id="loot-text"></div>
+            </div>
+            <div id="damage-overlay"></div>
+            <div id="vignette"></div>
+            <div id="reload-indicator" class="hidden">ŞARJÖR DEĞİŞTİRİLİYOR...</div>
+            <div id="floor-transition" class="hidden">
+                <div id="floor-transition-text">KAT <span id="transition-floor">2</span></div>
+                <div id="floor-transition-sub">Hazırlan...</div>
+            </div>
+            <div id="settings-btn"
+                onclick="document.getElementById('settings-panel').classList.toggle('hidden'); if(window._game) window._game.togglePause();">
+                ⚙️</div>
+        </div>
+
+        <!-- CRAFT PANELİ -->
+        <div id="craft-panel" class="overlay hidden">
+            <div class="craft-content">
+                <h2 class="craft-title">🔧 CRAFT</h2>
+                <div id="material-display" class="material-display"></div>
+                <div id="craft-list" class="craft-list"></div>
+                <div class="craft-hint">C: Kapat | Q: Envanterdeki ilk item'ı kullan</div>
+            </div>
+        </div>
+
+        <!-- PERK SEÇİM EKRANI -->
+        <div id="perk-screen" class="overlay hidden">
+            <div class="perk-content">
+                <h2 class="perk-title">KAT TEMİZLENDİ!</h2>
+                <p class="perk-subtitle">Bir yetenek seç:</p>
+                <div id="perk-options"></div>
+            </div>
+        </div>
+
+        <!-- GÜVENLİ ODA — TÜCCAR MAĞAZASI (Her 10 Katta Bir) -->
+        <div id="merchant-panel" class="overlay hidden">
+            <div class="menu-content merchant-content">
+                <h2 class="merchant-title">🛒 GÜVENLİ ODA — TÜCCAR</h2>
+                <p class="merchant-sub">Boss sonrası dinlenme noktası. Skorunla teçhizat alabilirsin:</p>
+                <div id="merchant-score" class="merchant-score">SKOR: 0</div>
+                <div id="merchant-grid" class="merchant-grid"></div>
+                <button id="merchant-continue-btn" class="menu-btn pulse-btn">ÜST KATA ÇIK →</button>
+            </div>
+        </div>
+
+        <!-- LORE NOT MODALI -->
+        <div id="note-modal" class="overlay hidden">
+            <div class="note-content">
+                <div class="note-header">📜 <span id="note-title">Başlık</span></div>
+                <div id="note-body" class="note-body">İçerik</div>
+                <button id="note-close" class="menu-btn note-close-btn">KAPAT</button>
+            </div>
+        </div>
+
+        <!-- SETTINGS & CONTROLS (ESC) -->
+        <div id="settings-panel" class="hidden">
+            <div class="settings-content">
+                <h2>AYARLAR &amp; KONTROLLER</h2>
+                <div class="settings-divider"></div>
+                <div class="settings-columns">
+                    <div class="settings-col">
+                        <div class="settings-col-title">⚙️ AYARLAR</div>
+                        <div class="setting-group"><label>Fare Hassasiyeti</label>
+                            <div class="slider-row"><input type="range" id="sensitivity-slider" min="1" max="20" value="6"
+                                    step="1"><span id="sensitivity-val">6</span></div>
+                        </div>
+                        <div class="setting-group"><label>Silah Sesi</label>
+                            <div class="slider-row"><input type="range" id="sfx-slider" min="0" max="100" value="70"
+                                    step="5"><span id="sfx-val">70%</span></div>
+                        </div>
+                        <div class="setting-group"><label>Zombi Sesi</label>
+                            <div class="slider-row"><input type="range" id="zombie-sfx-slider" min="0" max="100" value="60"
+                                    step="5"><span id="zombie-sfx-val">60%</span></div>
+                        </div>
+                        <div class="setting-group"><label>Müzik</label>
+                            <div class="slider-row"><input type="range" id="music-slider" min="0" max="100" value="40"
+                                    step="5"><span id="music-val">40%</span></div>
+                        </div>
+                        <div class="setting-group"><label>Ana Ses</label>
+                            <div class="slider-row"><input type="range" id="master-slider" min="0" max="100" value="80"
+                                    step="5"><span id="master-val">80%</span></div>
+                        </div>
+                        <div class="setting-group"><label>Grafik Kalitesi</label>
+                            <div class="quality-row">
+                                <select id="quality-select">
+                                    <option value="low">Düşük (Maksimum FPS)</option>
+                                    <option value="medium" selected>Orta (Dengeli)</option>
+                                    <option value="high">Yüksek</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-group"><label>Görüş Açısı (FOV)</label>
+                            <div class="slider-row"><input type="range" id="fov-slider" min="70" max="100" value="75"
+                                    step="5"><span id="fov-val">75°</span></div>
+                        </div>
+                        <div class="setting-group"><label>Nişangah Rengi &amp; Boyutu</label>
+                            <div class="crosshair-settings-row">
+                                <select id="crosshair-color-select">
+                                    <option value="#ffffff" selected>Beyaz</option>
+                                    <option value="#00ff66">Yeşil</option>
+                                    <option value="#00d9ff">Camgöbeği</option>
+                                    <option value="#ffd740">Sarı</option>
+                                    <option value="#ff2a2a">Kırmızı</option>
+                                </select>
+                                <select id="crosshair-size-select">
+                                    <option value="small">Küçük</option>
+                                    <option value="medium" selected>Orta</option>
+                                    <option value="large">Büyük</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="setting-group setting-toggle-row">
+                            <label for="fps-toggle">FPS Sayacını Göster</label>
+                            <input type="checkbox" id="fps-toggle" checked>
+                        </div>
+                    </div>
+                    <div class="settings-col settings-controls-col">
+                        <div class="settings-col-title">⌨️ TUŞLAR</div>
+                        <div class="settings-controls-list">
+                            <div class="control"><kbd>W A S D</kbd><span>Hareket</span></div>
+                            <div class="control"><kbd>FARE</kbd><span>Nişan Al / Bak</span></div>
+                            <div class="control"><kbd>SOL TIK</kbd><span>Ateş Et / Levye</span></div>
+                            <div class="control"><kbd>SAĞ TIK</kbd><span>Nişan Al / Dürbün (ADS)</span></div>
+                            <div class="control"><kbd>SHIFT</kbd><span>Dash / Kaçın</span></div>
+                            <div class="control"><kbd>1 - 6</kbd><span>Silah Değiştir</span></div>
+                            <div class="control"><kbd>R</kbd><span>Şarjör Değiştir</span></div>
+                            <div class="control"><kbd>E</kbd><span>Etkileşim / Kapı / Sandık</span></div>
+                            <div class="control"><kbd>SPACE</kbd><span>Zombi İt</span></div>
+                            <div class="control"><kbd>I / TAB</kbd><span>Envanter</span></div>
+                            <div class="control"><kbd>C</kbd><span>Craft Menüsü</span></div>
+                            <div class="control"><kbd>Q</kbd><span>Hızlı Eşya Kullan</span></div>
+                            <div class="control"><kbd>ESC</kbd><span>Duraklat / Devam Et</span></div>
+                        </div>
+                    </div>
+                </div>
+                <button class="settings-close-btn"
+                    onclick="document.getElementById('settings-panel').classList.add('hidden'); if(window._game) window._game.togglePause();">DEVAM ET</button>
+            </div>
+        </div>
+
+        <!-- START (1+5 HİBRİT: CANLI 3D KORİDOR + KULE ASANSÖRÜ PANELİ) -->
+        <div id="start-screen" class="overlay elev-start-overlay">
+            <!-- Yarı açık çelik asansör kapı kanatları -->
+            <div class="elev-door elev-door-left">
+                <div class="elev-door-seam"></div>
+                <div class="elev-hazard-strip"></div>
+            </div>
+            <div class="elev-door elev-door-right">
+                <div class="elev-door-seam"></div>
+                <div class="elev-hazard-strip"></div>
+            </div>
+            <div class="elev-top-beam"></div>
+
+            <!-- Üst Merkez Kırmızı Dijital LED Kat Göstergesi -->
+            <div class="elev-led-housing">
+                <div class="elev-led-screen">
+                    <span class="elev-led-arrow">▲</span>
+                    <span class="elev-led-floor">FLOOR 001 / 100</span>
+                    <span class="elev-led-sep">·</span>
+                    <span id="elev-online-pill" class="elev-online-pill"><span class="online-dot"></span> ONLINE</span>
+                </div>
+            </div>
+
+            <!-- Sol Dikey Metalik Işıklı AAA Asansör Konsolu -->
+            <aside class="elev-left-console">
+                <div class="elev-brand">
+                    <h1>DEAD <span>FLOORS</span></h1>
+                    <div class="elev-brand-sub">100 KAT · 3D ZOMBİ HAYATTA KALMA</div>
+                </div>
+
+                <div class="elev-console-divider"></div>
+
+                <div class="player-name-box elev-field">
+                    <label for="player-name-input">OPERATÖR / OYUNCU ADI</label>
+                    <input type="text" id="player-name-input" maxlength="16" placeholder="Adını gir (örn: Efe)" autocomplete="off">
+                    <div id="name-error" class="name-error hidden">Lütfen başlamadan önce bir isim gir!</div>
+                </div>
+
+                <div class="elev-field">
+                    <div class="lobby-section-label">KULE MODU</div>
+                    <div class="mode-selector">
+                        <button id="mode-normal-btn" class="mode-btn active" type="button">🏢 NORMAL</button>
+                        <button id="mode-daily-btn" class="mode-btn" type="button">📅 GÜNLÜK <span id="daily-date-label"></span></button>
+                    </div>
+                </div>
+
+                <div class="elev-field">
+                    <div class="lobby-section-label">TEHDİT SEVİYESİ</div>
+                    <div class="diff-selector">
+                        <button id="diff-normal-btn" class="diff-btn active" type="button">NORMAL</button>
+                        <button id="diff-nightmare-btn" class="diff-btn" type="button">💀 KABUS (2x)</button>
+                        <button id="diff-endless-btn" class="diff-btn" type="button">♾️ SONSUZ</button>
+                    </div>
+                </div>
+
+                <button id="start-btn" class="elev-launch-btn pulse-btn" type="button">
+                    <span class="launch-icon">▶</span>
+                    <span class="launch-text">KAPIYI AÇ — HAYATTA KAL</span>
+                </button>
+
+                <nav class="elev-nav-list">
+                    <button id="dna-btn" class="elev-nav-item nav-dna" type="button">
+                        <span>🧬 DNA YETENEKLERİ</span><span class="nav-chevron">›</span>
+                    </button>
+                    <button id="leaderboard-btn" class="elev-nav-item nav-lb" type="button">
+                        <span>🏆 LİDERLİK TABLOSU</span><span class="nav-chevron">›</span>
+                    </button>
+                    <button id="achievements-btn" class="elev-nav-item nav-ach" type="button">
+                        <span>🏅 BAŞARIMLAR <em id="ach-btn-count">(0/8)</em></span><span class="nav-chevron">›</span>
+                    </button>
+                    <button id="start-settings-btn" class="elev-nav-item nav-cfg" type="button">
+                        <span>⌨️ TUŞLAR &amp; AYARLAR</span><span class="nav-chevron">›</span>
+                    </button>
+                </nav>
+            </aside>
+
+            <!-- Sağ Alt Duvara Monteli Kule Rekor Panosu -->
+            <section class="elev-record-board">
+                <div class="elev-board-rivets"><span></span><span></span></div>
+                <div id="start-fastest-preview" class="start-fastest-preview"></div>
+            </section>
+        </div>
+
+        <!-- BAŞARIMLAR PANELİ -->
+        <div id="achievements-panel" class="overlay hidden">
+            <div class="menu-content lb-panel-content">
+                <div class="menu-header lb-panel-title">🏅 BAŞARIMLAR</div>
+                <div id="achievements-grid" class="ach-grid"></div>
+                <button id="achievements-close-btn" class="menu-btn">KAPAT</button>
+            </div>
+        </div>
+
+        <!-- EN HIZLI BİTİRENLER & SKOR PANELİ -->
+        <div id="leaderboard-panel" class="overlay hidden">
+            <div class="menu-content lb-panel-content">
+                <div class="menu-header lb-panel-title">🏆 LİDERLİK TABLOSU</div>
+                <div id="lb-online-status" class="lb-online-status">💾 Yerel Kayıt</div>
+                <div class="lb-tabs">
+                    <button id="lb-tab-fastest" class="lb-tab active">⏱️ EN HIZLI BİTİRENLER</button>
+                    <button id="lb-tab-scores" class="lb-tab">🔥 EN YÜKSEK SKORLAR</button>
+                </div>
+                <div id="lb-modal-body" class="lb-modal-body"></div>
+                <button id="lb-close-btn" class="menu-btn">KAPAT</button>
+            </div>
+        </div>
+
+        <!-- GAME OVER / VICTORY -->
+        <div id="game-over-screen" class="overlay hidden">
+            <div class="menu-content">
+                <h1 id="game-over-title" class="glitch-text">ÖLDÜN</h1>
+                <div class="final-stats">
+                    <div class="stat-row"><span>Oyuncu</span><span id="final-player-name">-</span></div>
+                    <div class="stat-row"><span>Ulaşılan Kat</span><span id="final-floor">1</span></div>
+                    <div class="stat-row"><span>Süre</span><span id="final-time">00:00.0</span></div>
+                    <div class="stat-row"><span>Toplam Skor</span><span id="final-score">0</span></div>
+                    <div class="stat-row"><span>Öldürülen Zombi</span><span id="final-kills">0</span></div>
+                    <div class="stat-row" style="color:#44ff88"><span>DNA Kazancı</span><span id="death-dna">🧬
+                            +0</span></div>
+                </div>
+                <button id="restart-btn" class="menu-btn">TEKRAR DENE</button>
+            </div>
+        </div>
+
+        <!-- DNA Paneli -->
+        <div id="dna-panel" class="overlay hidden">
+            <div class="menu-content dna-panel-content dna-tree">
+                <div class="menu-header dna-title">🧬 GENETİK GELİŞİM</div>
+                <div id="dna-counter" class="dna-counter">🧬 0</div>
+                <div id="dna-content"></div>
+                <button class="menu-btn"
+                    onclick="document.getElementById('dna-panel').classList.add('hidden')">KAPAT</button>
+            </div>
+        </div>
+
+        <!-- Envanter Paneli -->
+        <div id="inventory-panel" class="overlay hidden">
+            <div class="menu-content inventory-ui">
+                <div class="menu-header">🎒 ENVANTER</div>
+                <div class="inventory-container">
+                    <div id="inventory-grid" class="inventory-grid"></div>
+                    <div id="inventory-details" class="item-details">
+                        <div id="details-icon" class="details-icon"></div>
+                        <div id="details-name" class="details-name">Bir eşya seçin</div>
+                        <div id="details-desc" class="details-desc">Açıklama</div>
+                        <button id="use-item-btn" class="menu-btn hidden">KULLAN</button>
+                    </div>
+                </div>
+                <button class="menu-btn" onclick="window._game.closeInventory()">KAPAT</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- THREE.JS EKLENTİSİ -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script src="src/utils.js"></script>
+    <script src="src/ObjectPool.js"></script>
+    <script src="src/Pathfinding.js"></script>
+    <script src="src/AudioManager.js"></script>
+    <script src="src/SettingsManager.js"></script>
+    <script src="src/leaderboard-config.js"></script>
+    <script src="src/LeaderboardManager.js"></script>
+    <script src="src/AchievementManager.js"></script>
+    <script src="src/SkillSystem.js"></script>
+    <script src="src/FloorManager.js"></script>
+    <script src="src/SpawnManager.js"></script>
+    <script src="src/LootManager.js"></script>
+    <script src="src/ZombieAI.js"></script>
+    <script src="src/WeaponSystem.js"></script>
+    <script src="src/Renderer.js"></script>
+    <script src="src/ProgressionManager.js"></script>
+    <script src="src/DirectorAI.js"></script>
+    <script src="src/ObjectiveManager.js"></script>
+    <script src="src/Game.js"></script>
+</body>
+
+</html>

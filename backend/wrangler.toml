@@ -1,0 +1,11 @@
+name = "dead-floors-leaderboard"
+main = "leaderboard-worker.js"
+compatibility_date = "2026-01-01"
+
+# Cloudflare KV bağlaması:
+# Önce şu komutla KV oluştur:
+#   npx wrangler kv namespace create DEAD_FLOORS_KV
+# Çıktıdaki id değerini aşağıya yapıştırıp `npx wrangler deploy` çalıştır.
+[[kv_namespaces]]
+binding = "DEAD_FLOORS_KV"
+id = "2341abb84942418f892b911b88e7da57"
